@@ -238,7 +238,8 @@
       "biggestCategoryThisWeek": "What's my biggest spending category this week?"
     },
     "remember": {
-      "saved": "Saved to memory."
+      "saved": "Saved to memory.",
+      "limitReached": "Couldn't save that — Mai's memory limit was reached."
     },
     "registerRecurrence": {
       "byline": "Mai suggests",

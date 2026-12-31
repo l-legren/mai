@@ -1,5 +1,7 @@
 import { PostgresStore } from '@langchain/langgraph-checkpoint-postgres/store';
-import { indexUserMemory, searchUserMemories } from './store.ts';
+import { createHash } from 'crypto';
+import { indexUserMemory, searchUserMemories, checkUserMemoryQuota } from './store.ts';
+import { MAX_MEMORIES_PER_DAY } from './quota.ts';
 
 jest.mock('@langchain/langgraph-checkpoint-postgres/store', () => ({
   PostgresStore: { fromConnString: jest.fn() },
@@ -58,5 +60,34 @@ describe('searchUserMemories', () => {
       'landlord payment due the 1st',
       'saving for a house',
     ]);
+  });
+});
+
+describe('checkUserMemoryQuota', () => {
+  const sha = (content: string) => createHash('sha256').update(content).digest('hex');
+
+  it('reports a duplicate when the content hash is already stored', async () => {
+    search.mockResolvedValue([{ key: sha('saving for a house'), createdAt: new Date() }]);
+
+    await expect(checkUserMemoryQuota('user-1', 'saving for a house')).resolves.toBe('duplicate');
+  });
+
+  it('reports the daily limit from rows created today', async () => {
+    search.mockResolvedValue(
+      Array.from({ length: MAX_MEMORIES_PER_DAY }, (_, i) => ({
+        key: `k${i}`,
+        createdAt: new Date(),
+      }))
+    );
+
+    await expect(checkUserMemoryQuota('user-1', 'a new fact')).resolves.toBe('daily_limit');
+  });
+
+  it('rethrows when the store read fails so the caller never writes past the caps', async () => {
+    search.mockRejectedValue(new Error('connection refused'));
+
+    await expect(checkUserMemoryQuota('user-1', 'a new fact')).rejects.toThrow(
+      'connection refused'
+    );
   });
 });

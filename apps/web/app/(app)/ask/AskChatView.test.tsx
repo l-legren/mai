@@ -116,6 +116,20 @@ describe('AskChatView', () => {
     expect(screen.getByText('Saved to memory.')).not.toBeNull();
   });
 
+  it('says the memory was not saved when the agent reports a limit instead of "saved"', () => {
+    mockUseChat({
+      messages: [
+        rememberFactMessage('1', 'output-available', {
+          output: { saved: false, reason: 'daily_limit' },
+        }),
+      ],
+    });
+    render(<AskChatView />);
+
+    expect(screen.queryByText('Saved to memory.')).toBeNull();
+    expect(screen.getByText("Couldn't save that — Mai's memory limit was reached.")).not.toBeNull();
+  });
+
   it('renders an error line when saving the memory failed', () => {
     mockUseChat({
       messages: [rememberFactMessage('1', 'output-error', { errorText: 'failed' })],

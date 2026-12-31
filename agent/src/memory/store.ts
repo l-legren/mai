@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import { PostgresStore } from '@langchain/langgraph-checkpoint-postgres/store';
 
 import { embedTexts, EMBEDDING_DIMS } from './embeddings.ts';
+import { MAX_MEMORIES_PER_USER, checkMemoryQuota, type MemoryQuotaVerdict } from './quota.ts';
 import { withTimeout } from '../utils/withTimeout.ts';
 
 function memoryNamespace(userId: string): string[] {
@@ -62,5 +63,24 @@ export async function searchUserMemories(
   } catch (error) {
     console.error('runAskMai: searchUserMemories failed', error);
     return [];
+  }
+}
+
+/** Fails closed: a write must not slip past the caps because the store was unreachable. */
+export async function checkUserMemoryQuota(
+  userId: string,
+  content: string
+): Promise<MemoryQuotaVerdict> {
+  try {
+    const items = await withTimeout(
+      getMemoryStore().search(memoryNamespace(userId), { limit: MAX_MEMORIES_PER_USER }),
+      'checkUserMemoryQuota',
+      STORE_DB_TIMEOUT_MS
+    );
+    const entries = items.map((item) => ({ key: item.key, createdAt: new Date(item.createdAt) }));
+    return checkMemoryQuota(entries, keyForContent(content), new Date());
+  } catch (error) {
+    console.error('rememberFact: checkUserMemoryQuota failed', error);
+    throw error;
   }
 }

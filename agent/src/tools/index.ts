@@ -4,7 +4,7 @@ import { Annotation, StateGraph, START, END } from '@langchain/langgraph';
 import { PostgresSaver } from '@langchain/langgraph-checkpoint-postgres';
 
 import { withScopedRead, withScopedWrite } from '../db.ts';
-import { indexUserMemory } from '../memory/store.ts';
+import { checkUserMemoryQuota, indexUserMemory } from '../memory/store.ts';
 import { withTimeout } from '../utils/withTimeout.ts';
 import {
   RECURRING_EXPENSE_CATEGORIES,
@@ -24,6 +24,8 @@ export const MAX_RECENT_SPENDING_DAYS = 30;
 
 /** Caps memory size since all memories get joined into every system prompt; also enforced in the DB. */
 export const MAX_MEMORY_CONTENT_LENGTH = 140;
+
+type RememberFactResult = { saved: true } | { saved: false; reason: 'daily_limit' | 'total_limit' };
 
 type CategoryTotal = { category: string; amount: number };
 
@@ -110,7 +112,8 @@ export function createMaiTools(userId: string, today: string): ToolSet {
         'for anything unrelated to their finances, or for a one-off detail only relevant to ' +
         `the current message. Write it as concisely as possible — max ` +
         `${MAX_MEMORY_CONTENT_LENGTH} characters, one fact per call. Saves immediately — tell ` +
-        'the user you will remember it.',
+        'the user you will remember it. If the result says saved is false, a memory limit was ' +
+        'reached — tell the user it could not be saved.',
       inputSchema: z.object({
         content: z
           .string()
@@ -120,7 +123,11 @@ export function createMaiTools(userId: string, today: string): ToolSet {
             `The fact to remember, written as concise plain prose. Max ${MAX_MEMORY_CONTENT_LENGTH} characters.`
           ),
       }),
-      execute: async ({ content }) => {
+      execute: async ({ content }): Promise<RememberFactResult> => {
+        const verdict = await checkUserMemoryQuota(userId, content);
+        if (verdict === 'duplicate') return { saved: true };
+        if (verdict !== 'ok') return { saved: false, reason: verdict };
+
         await saveUserMemory(userId, content); // writes to the checkpointer
         await indexUserMemory(userId, content); // embeds content, best effort
         return { saved: true };

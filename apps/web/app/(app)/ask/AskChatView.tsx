@@ -32,6 +32,7 @@ type RememberFactPart = {
   type: 'tool-rememberFact';
   toolCallId: string;
   state: 'input-streaming' | 'input-available' | 'output-available' | 'output-error';
+  output?: { saved?: boolean };
   errorText?: string;
 };
 
@@ -160,7 +161,8 @@ const RememberFactNote = ({ part }: RememberFactNoteProps) => {
   }
 
   if (part.state === 'output-available') {
-    return <ChatBubble from="agent">{t('ask.remember.saved')}</ChatBubble>;
+    const key = part.output?.saved === false ? 'ask.remember.limitReached' : 'ask.remember.saved';
+    return <ChatBubble from="agent">{t(key)}</ChatBubble>;
   }
 
   return null;
